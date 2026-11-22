@@ -441,12 +441,24 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
 
         let Some(result) = cache.find_page(&command) else {
             if !args.quiet {
+                let orphaned_patch = cache
+                    .config()
+                    .custom_pages_directory
+                    .map(|dir| dir.join(format!("{command}.patch.md")))
+                    .filter(|path| path.is_file())
+                    .map(|path| {
+                        format!(
+                            "\nA custom patch exists at {}, but there is no page to apply it to.",
+                            path.display()
+                        )
+                    })
+                    .unwrap_or_default();
                 print_warning(
                     enable_styles,
                     &format!(
                         "Page `{command}` not found in cache.\n\
                          Try updating with `tldr --update`, or submit a pull request to:\n\
-                         https://github.com/tldr-pages/tldr"
+                         https://github.com/tldr-pages/tldr{orphaned_patch}"
                     ),
                 );
             }

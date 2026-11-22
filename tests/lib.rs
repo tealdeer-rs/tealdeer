@@ -1412,6 +1412,23 @@ fn test_custom_patch_appends_to_common() {
         .stdout(diff(expected));
 }
 
+/// End-End test to ensure that a .patch.md file without a page is mentioned in the warning
+#[test]
+fn test_orphaned_custom_patch_is_mentioned() {
+    let testenv = TestEnv::new()
+        .install_default_cache()
+        .write_custom_pages_config();
+    testenv.add_patch_entry("foo", "- Example:\n\n`foo --bar`\n");
+
+    testenv
+        .command()
+        .args(["foo"])
+        .assert()
+        .failure()
+        .stderr(contains("Page `foo` not found in cache."))
+        .stderr(contains("foo.patch.md"));
+}
+
 /// End-End test to ensure that .patch.md files are not appended to .page.md files in the custom_pages_dir
 /// Maybe this interaction should change but I put this test here for the coverage
 #[test]
