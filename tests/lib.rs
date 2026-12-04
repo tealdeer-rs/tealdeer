@@ -328,7 +328,7 @@ fn test_load_the_correct_config() {
 
     testenv
         .command()
-        .args(["--color", "always", "inkscape-v2"])
+        .args(["--color", "always", "inkscape"])
         .assert()
         .success()
         .stdout(diff(expected_default));
@@ -344,7 +344,7 @@ fn test_load_the_correct_config() {
                 .join("config-secondary.toml")
                 .to_str()
                 .unwrap(),
-            "inkscape-v2",
+            "inkscape",
         ])
         .assert()
         .success()
@@ -973,21 +973,10 @@ fn _test_correct_rendering(page: &str, expected: &'static str, additional_args: 
         .stdout(diff(expected));
 }
 
-/// An end-to-end integration test for direct file rendering (v1 syntax).
 #[test]
-fn test_correct_rendering_v1() {
+fn test_correct_rendering() {
     _test_correct_rendering(
-        "inkscape-v1",
-        include_str!("rendered/inkscape-default.expected"),
-        &["--color", "always"],
-    );
-}
-
-/// An end-to-end integration test for direct file rendering (v2 syntax).
-#[test]
-fn test_correct_rendering_v2() {
-    _test_correct_rendering(
-        "inkscape-v2",
+        "inkscape",
         include_str!("rendered/inkscape-default.expected"),
         &["--color", "always"],
     );
@@ -998,7 +987,7 @@ fn test_correct_rendering_v2() {
 /// will not use styling since output is not stdout.
 fn test_rendering_color_auto() {
     _test_correct_rendering(
-        "inkscape-v2",
+        "inkscape",
         include_str!("rendered/inkscape-default-no-color.expected"),
         &["--color", "auto"],
     );
@@ -1008,7 +997,7 @@ fn test_rendering_color_auto() {
 /// An end-to-end integration test for direct file rendering with the `--color never` option.
 fn test_rendering_color_never() {
     _test_correct_rendering(
-        "inkscape-v2",
+        "inkscape",
         include_str!("rendered/inkscape-default-no-color.expected"),
         &["--color", "never"],
     );
@@ -1026,7 +1015,7 @@ fn test_rendering_with_indentation() {
 
     testenv
         .command()
-        .args(["--color", "never", "inkscape-v2"])
+        .args(["--color", "never", "inkscape"])
         .assert()
         .success()
         .stdout(diff(expected_custom_indentation));
@@ -1052,7 +1041,7 @@ fn test_correct_rendering_with_config() {
 
     testenv
         .command()
-        .args(["--color", "always", "inkscape-v2"])
+        .args(["--color", "always", "inkscape"])
         .assert()
         .success()
         .stdout(diff(expected));
@@ -1067,7 +1056,7 @@ fn test_show_title_config() {
 
     testenv
         .command()
-        .args(["--color", "always", "inkscape-v2"])
+        .args(["--color", "always", "inkscape"])
         .assert()
         .success()
         .stdout(diff(expected_no_title));
@@ -1079,7 +1068,7 @@ fn test_show_title_config() {
 
     testenv
         .command()
-        .args(["inkscape-v2"])
+        .args(["inkscape"])
         .assert()
         .success()
         .stdout(diff(expected_no_color));
@@ -1088,7 +1077,7 @@ fn test_show_title_config() {
 
     testenv
         .command()
-        .args(["--color", "always", "inkscape-v2"])
+        .args(["--color", "always", "inkscape"])
         .assert()
         .success()
         .stdout(diff(expected));
@@ -1492,11 +1481,11 @@ fn test_custom_page_overwrites() {
     let testenv = TestEnv::new().write_custom_pages_config();
 
     // Add file that should be ignored to the cache dir
-    testenv.add_entry("inkscape-v2", "");
+    testenv.add_entry("inkscape", "");
     // Add .page.md file to custom_pages_dir
     testenv.add_page_entry(
-        "inkscape-v2",
-        include_str!("cache/pages.en/common/inkscape-v2.md"),
+        "inkscape",
+        include_str!("cache/pages.en/common/inkscape.md"),
     );
 
     // Load expected output
@@ -1504,7 +1493,7 @@ fn test_custom_page_overwrites() {
 
     testenv
         .command()
-        .args(["inkscape-v2", "--color", "never"])
+        .args(["inkscape", "--color", "never"])
         .assert()
         .success()
         .stdout(diff(expected));
@@ -1522,7 +1511,7 @@ fn test_custom_patch_appends_to_common() {
 
     testenv
         .command()
-        .args(["inkscape-v2", "--color", "never"])
+        .args(["inkscape", "--color", "never"])
         .assert()
         .success()
         .stdout(diff(expected));
@@ -1538,8 +1527,8 @@ fn test_custom_patch_does_not_append_to_custom() {
 
     // In addition to the page in the cache, add the same page as a custom page.
     testenv.add_page_entry(
-        "inkscape-v2",
-        include_str!("cache/pages.en/common/inkscape-v2.md"),
+        "inkscape",
+        include_str!("cache/pages.en/common/inkscape.md"),
     );
 
     // Load expected output
@@ -1547,7 +1536,7 @@ fn test_custom_patch_does_not_append_to_custom() {
 
     testenv
         .command()
-        .args(["inkscape-v2", "--color", "never"])
+        .args(["inkscape", "--color", "never"])
         .assert()
         .success()
         .stdout(diff(expected));
@@ -1602,7 +1591,7 @@ fn test_raw_render_file() {
     let path = testenv
         .cache_dir()
         .join(TLDR_PAGES_DIR)
-        .join("pages.en/common/inkscape-v1.md");
+        .join("pages.en/common/inkscape.md");
     let mut args = vec!["--color", "never", "-f", &path.to_str().unwrap()];
 
     // Default render
@@ -1622,7 +1611,7 @@ fn test_raw_render_file() {
         .args(&args)
         .assert()
         .success()
-        .stdout(diff(include_str!("cache/pages.en/common/inkscape-v1.md")));
+        .stdout(diff(include_str!("cache/pages.en/common/inkscape.md")));
 }
 
 fn touch_custom_page(testenv: &TestEnv) {
