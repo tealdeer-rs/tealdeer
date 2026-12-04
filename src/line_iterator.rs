@@ -59,6 +59,11 @@ impl<R: BufRead> Iterator for LineIterator<R> {
             Ok(_) => {
                 // Handle new titles
                 if self.first_line {
+                    // Some editors start UTF-8 files with a byte order mark,
+                    // which would hide the `#` of an old-format title.
+                    if self.current_line.starts_with('\u{feff}') {
+                        self.current_line.drain(..'\u{feff}'.len_utf8());
+                    }
                     if self.current_line.starts_with('#') {
                         // It's the old format.
                         self.format = TldrFormat::V1;
@@ -97,6 +102,19 @@ mod test {
     #[test]
     fn test_first_line_old_format() {
         let input = "# The Title\n> Description\n";
+        let mut lines = LineIterator::new(input.as_bytes());
+        let title = lines.next().unwrap();
+        assert_eq!(title, LineType::Title("The Title".to_string()));
+        let description = lines.next().unwrap();
+        assert_eq!(
+            description,
+            LineType::Description("Description".to_string())
+        );
+    }
+
+    #[test]
+    fn test_first_line_with_byte_order_mark() {
+        let input = "\u{feff}# The Title\n> Description\n";
         let mut lines = LineIterator::new(input.as_bytes());
         let title = lines.next().unwrap();
         assert_eq!(title, LineType::Title("The Title".to_string()));
