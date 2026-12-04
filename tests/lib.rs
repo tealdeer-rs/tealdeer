@@ -419,7 +419,7 @@ fn test_update_cache_default_features() {
         .stdout(contains("A test page."));
 }
 
-#[ignore = "online test"]
+#[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
 #[test]
 fn test_update_cache_rustls_webpki() {
     let testenv = TestEnv::new()
@@ -443,13 +443,37 @@ fn test_update_cache_rustls_webpki() {
     testenv.command().args(["sl"]).assert().success();
 }
 
+#[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
+#[test]
+fn test_update_cache_rustls_native_roots() {
+    let testenv = TestEnv::new()
+        .no_default_features()
+        .with_feature("rustls-with-native-roots");
+
+    testenv
+        .command()
+        .args(["sl"])
+        .assert()
+        .failure()
+        .stderr(contains("Page cache not found. Please run `tldr --update`"));
+
+    testenv
+        .command()
+        .args(["--update"])
+        .assert()
+        .success()
+        .stderr(contains("Successfully updated cache."));
+
+    testenv.command().args(["sl"]).assert().success();
+}
+
+#[cfg(feature = "native-tls")]
+#[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
 #[test]
 fn test_update_cache_native_tls() {
     let testenv = TestEnv::new()
         .no_default_features()
-        .with_feature("rustls-with-native-roots");
-    let server = LocalArchiveServer::new();
-    server.configure(&testenv);
+        .with_feature("native-tls");
 
     testenv
         .command()
