@@ -57,6 +57,23 @@ impl<R: BufRead> Iterator for LineIterator<R> {
                 None
             }
             Ok(_) => {
+                if self
+                    .current_line
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                {
+                    self.current_line = self
+                        .current_line
+                        .chars()
+                        .map(|c| {
+                            if c.is_control() && !matches!(c, '\n' | '\r' | '\t') {
+                                '\u{FFFD}'
+                            } else {
+                                c
+                            }
+                        })
+                        .collect();
+                }
                 // Handle new titles
                 if self.first_line {
                     if self.current_line.starts_with('#') {
@@ -93,6 +110,19 @@ impl<R: BufRead> Iterator for LineIterator<R> {
 mod test {
     use super::LineIterator;
     use crate::types::LineType;
+
+    #[test]
+    fn replaces_control_characters_before_parsing() {
+        let input = "# Title\x1b[2J\n> bell\x07 nul\x00 tab\ttext\n";
+        let lines: Vec<_> = LineIterator::new(input.as_bytes()).collect();
+        assert_eq!(
+            lines,
+            vec![
+                LineType::Title("Title\u{FFFD}[2J".to_string()),
+                LineType::Description("bell\u{FFFD} nul\u{FFFD} tab\ttext".to_string()),
+            ]
+        );
+    }
 
     #[test]
     fn test_first_line_old_format() {

@@ -89,3 +89,11 @@ tls_backend = "native-tls"
 
 [rustls]: https://github.com/rustls/rustls
 [rustls-webpki]: https://github.com/rustls/webpki
+
+### `limit_download_size`
+
+Maximum size in bytes of each downloaded archive (defaults to 67108864, or 64 MiB).
+
+### `limit_extract_size`
+
+Maximum total uncompressed size in bytes of each archive (defaults to 268435456, or 256 MiB).

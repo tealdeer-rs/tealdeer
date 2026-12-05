@@ -835,6 +835,35 @@ fn test_config_platforms() {
 }
 
 #[test]
+fn test_control_characters_are_preserved_only_in_raw_output() {
+    let testenv = TestEnv::new().install_default_cache();
+    testenv.append_to_config("display.show_title = true\n");
+    let page = testenv._test_dir.path().join("controls.md");
+    let content = "# controls\x1b[2J\n\n> bell\x07\n\n`echo \x00`\n";
+    fs::write(&page, content).unwrap();
+    testenv
+        .command()
+        .args(["--raw", "--render"])
+        .arg(&page)
+        .assert()
+        .success()
+        .stdout(diff(content));
+    testenv
+        .command()
+        .args(["--color", "never", "--render"])
+        .arg(&page)
+        .assert()
+        .success()
+        .stdout(
+            contains("\x1b")
+                .not()
+                .and(contains("\x07").not())
+                .and(contains("\x00").not()),
+        )
+        .stdout(contains("controls\u{FFFD}[2J").and(contains("bell\u{FFFD}")));
+}
+
+#[test]
 fn test_markdown_rendering() {
     let testenv = TestEnv::new().install_default_cache();
 

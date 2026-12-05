@@ -287,6 +287,14 @@ impl From<&RawDisplayConfig> for DisplayConfig {
 /// <https://github.com/serde-rs/serde/issues/368>), so we need to wrap
 /// `DEFAULT_UPDATE_INTERVAL_HOURS` in a function to be able to use
 /// `#[serde(default = ...)]`
+const fn default_limit_download_size() -> u64 {
+    64 * 1024 * 1024
+}
+
+const fn default_limit_extract_size() -> u64 {
+    256 * 1024 * 1024
+}
+
 const fn default_auto_update_interval_hours() -> u64 {
     DEFAULT_UPDATE_INTERVAL_HOURS
 }
@@ -309,6 +317,10 @@ enum RawWarnCacheAge {
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct RawUpdatesConfig {
+    #[serde(default = "default_limit_download_size")]
+    pub limit_download_size: u64,
+    #[serde(default = "default_limit_extract_size")]
+    pub limit_extract_size: u64,
     #[serde(default)]
     pub auto_update: bool,
     #[serde(default = "default_auto_update_interval_hours")]
@@ -328,6 +340,8 @@ impl Default for RawUpdatesConfig {
         Self {
             auto_update: false,
             auto_update_interval_hours: DEFAULT_UPDATE_INTERVAL_HOURS,
+            limit_download_size: default_limit_download_size(),
+            limit_extract_size: default_limit_extract_size(),
             archive_source: default_archive_source(),
             tls_backend: RawTlsBackend::default(),
             download_languages: None,
@@ -460,6 +474,8 @@ pub struct Indent {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdatesConfig<'a> {
+    pub limit_download_size: u64,
+    pub limit_extract_size: u64,
     pub auto_update: bool,
     pub auto_update_interval: Duration,
     pub archive_source: &'a str,
@@ -645,6 +661,8 @@ impl<'a> Config<'a> {
         let search: SearchConfig<'a> = (&raw_config.search).into();
 
         let updates = UpdatesConfig {
+            limit_download_size: raw_config.updates.limit_download_size,
+            limit_extract_size: raw_config.updates.limit_extract_size,
             auto_update: raw_config.updates.auto_update,
             auto_update_interval: Duration::from_secs(
                 raw_config.updates.auto_update_interval_hours * 3600,
@@ -938,6 +956,18 @@ pub fn make_default_config(path: Option<&Path>) -> Result<PathBuf> {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn test_update_size_limits() {
+        let defaults = RawUpdatesConfig::default();
+        assert_eq!(defaults.limit_download_size, 64 * 1024 * 1024);
+        assert_eq!(defaults.limit_extract_size, 256 * 1024 * 1024);
+        let raw: RawConfig =
+            toml::from_str("[updates]\nlimit_download_size = 123\nlimit_extract_size = 456\n")
+                .unwrap();
+        assert_eq!(raw.updates.limit_download_size, 123);
+        assert_eq!(raw.updates.limit_extract_size, 456);
+    }
 
     #[test]
     fn serialize_deserialize() {

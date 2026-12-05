@@ -305,6 +305,8 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
     };
 
     let cache_config = CacheConfig {
+        limit_download_size: config.updates.limit_download_size,
+        limit_extract_size: config.updates.limit_extract_size,
         pages_directory: &config.directories.cache_dir.path().join(TLDR_PAGES_DIR),
         custom_pages_directory: config
             .directories
