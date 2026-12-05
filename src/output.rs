@@ -3,12 +3,13 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 
 use anyhow::{Context, Result};
+use log::warn;
 use yansi::Paint;
 
 use crate::{
     config::{Config, PlaceholderFormat, StyleConfig},
     formatter::{PageSnippet, highlight_lines},
-    line_iterator::LineIterator,
+    types::LineType,
 };
 
 /// Set up display pager
@@ -68,9 +69,16 @@ pub fn print_page(
             }
         };
 
-        // Print highlighted lines
+        let line_iterator = reader.lines().flat_map(|line_result| match line_result {
+            Ok(line) => Some(LineType::from_v1(&line)),
+            Err(e) => {
+                warn!("Could not read line from reader: {e:?}");
+                None
+            }
+        });
+
         highlight_lines(
-            LineIterator::new(reader),
+            line_iterator,
             &mut process_snippet,
             !config.display.compact,
             config.display.show_title,
