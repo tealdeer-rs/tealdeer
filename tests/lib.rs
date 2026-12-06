@@ -1281,6 +1281,45 @@ fn test_search_language_precedence() {
     run(env_cases);
 }
 
+#[expect(clippy::type_complexity)]
+#[test]
+fn test_platform_and_language_precedence() {
+    let testenv = TestEnv::new();
+    testenv.append_to_config("search.languages = ['de', 'en']\n");
+    testenv.append_to_config("search.platforms = ['windows', 'linux']\n");
+
+    let cases: Vec<(&str, Vec<(&str, &str, &str)>, &str)> = vec![
+        (
+            "platform-before-language",
+            vec![("windows", "en", "windows-en"), ("linux", "de", "linux-de")],
+            "windows-en",
+        ),
+        (
+            "language-order-within-platform",
+            vec![("linux", "de", "linux-de"), ("linux", "en", "linux-en")],
+            "linux-de",
+        ),
+        (
+            "platform-order",
+            vec![("windows", "de", "windows-de"), ("linux", "de", "linux-de")],
+            "windows-de",
+        ),
+    ];
+
+    for (command, pages, expected) in cases {
+        for (platform, language, contents) in pages {
+            testenv.add_os_lang_entry(platform, language, command, contents);
+        }
+
+        testenv
+            .command()
+            .args(["--raw", command])
+            .assert()
+            .success()
+            .stdout(contains(expected));
+    }
+}
+
 #[test]
 fn test_update_language_arg() {
     let testenv = TestEnv::new();
