@@ -23,6 +23,8 @@ pub static TLDR_PAGES_DIR: &str = "tldr-pages";
 
 #[derive(Clone)]
 pub struct CacheConfig<'a> {
+    pub limit_download_size: u64,
+    pub limit_extract_size: u64,
     pub pages_directory: &'a Path,
     pub custom_pages_directory: Option<&'a Path>,
     pub platforms: &'a [PlatformType],
@@ -228,6 +230,7 @@ impl<'a> Cache<'a> {
                     Self::download(
                         &client,
                         &format!("{archive_url}/tldr-{}.zip", lang.directory_name()),
+                        self.config.limit_download_size,
                     )?
                     .map(|bytes| ZipArchive::new(Cursor::new(bytes)))
                     .transpose()?,
@@ -247,6 +250,7 @@ impl<'a> Cache<'a> {
         for (lang, archive) in &mut archives {
             if let Some(archive) = archive {
                 info!("Extracting archive for {lang:?}");
+                ensure_archive_size_is_sane(archive, self.config.limit_extract_size)?;
                 archive.extract(self.config.pages_directory.join(lang.directory_name()))?;
             } else {
                 info!("No archive found for {lang:?}");
@@ -356,13 +360,12 @@ impl Cache<'_> {
     }
 
     /// Download the archive from the specified URL.
-    fn download(client: &Agent, archive_url: &str) -> Result<Option<Vec<u8>>> {
+    fn download(client: &Agent, archive_url: &str, limit: u64) -> Result<Option<Vec<u8>>> {
         info!("Downloading archive from {archive_url}");
         let response = client.get(archive_url).call();
         match response {
             Ok(response) if response.status().is_success() => {
-                let mut buf: Vec<u8> = Vec::new();
-                response.into_body().into_reader().read_to_end(&mut buf)?;
+                let buf = read_with_limit(response.into_body().into_reader(), limit)?;
                 debug!("{} bytes downloaded", buf.len());
                 Ok(Some(buf))
             }
@@ -374,6 +377,46 @@ impl Cache<'_> {
     }
 }
 
+/// Read at most `limit` bytes from `reader`, failing instead of silently
+/// truncating. Used to keep a malicious or broken mirror from streaming an
+/// unbounded archive into memory.
+fn read_with_limit(reader: impl Read, limit: u64) -> Result<Vec<u8>> {
+    let mut buf: Vec<u8> = Vec::new();
+    reader
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut buf)
+        .context("Could not read downloaded tldr archive")?;
+    ensure!(
+        buf.len() as u64 <= limit,
+        "Downloaded tldr archive is larger than the {limit} byte limit"
+    );
+    Ok(buf)
+}
+
+/// Check the declared uncompressed size of every entry in `archive` before
+/// extracting it, so a zip bomb cannot fill the disk.
+/// Unlike `ExtractOptions::with_size_limit`, this accepts data-descriptor archives
+/// whose entry sizes are available in the central directory.
+fn ensure_archive_size_is_sane<F: Read + std::io::Seek>(
+    archive: &mut ZipArchive<F>,
+    limit: u64,
+) -> Result<()> {
+    let mut total: u64 = 0;
+    for index in 0..archive.len() {
+        let entry = archive
+            .by_index(index)
+            .with_context(|| format!("Could not read tldr archive entry {index}"))?;
+        total = total
+            .checked_add(entry.size())
+            .context("tldr archive uncompressed size overflows u64")?;
+        ensure!(
+            total <= limit,
+            "tldr archive expands to more than the {limit} byte limit"
+        );
+    }
+    Ok(())
+}
+
 /// Unit Tests for cache module
 #[cfg(test)]
 mod tests {
@@ -383,6 +426,44 @@ mod tests {
         fs::File,
         io::{Read, Write},
     };
+
+    #[test]
+    fn read_with_limit_rejects_oversized_downloads() {
+        let data = vec![0u8; 10];
+        assert!(read_with_limit(Cursor::new(&data), 10).is_ok());
+        assert!(read_with_limit(Cursor::new(&data), 4).is_err());
+    }
+
+    #[test]
+    fn zip_bomb_guard_uses_declared_entry_sizes() {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("pages/one.md", options).unwrap();
+        writer.write_all(b"1234567890").unwrap();
+        writer.start_file("pages/two.md", options).unwrap();
+        writer.write_all(b"12345").unwrap();
+        let bytes = writer.finish().unwrap().into_inner();
+
+        let mut archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
+        assert!(ensure_archive_size_is_sane(&mut archive, 15).is_ok());
+        // 10 + 5 declared bytes do not fit into a 9 byte budget.
+        assert!(ensure_archive_size_is_sane(&mut archive, 9).is_err());
+    }
+
+    #[test]
+    fn size_guard_accepts_known_sizes_with_data_descriptors() {
+        let mut writer = zip::ZipWriter::new_stream(Cursor::new(Vec::new()));
+        writer
+            .start_file("page.md", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"12345").unwrap();
+        let bytes = writer.finish().unwrap().into_inner().into_inner();
+        let mut archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
+
+        assert_eq!(archive.decompressed_size(), None);
+        assert!(ensure_archive_size_is_sane(&mut archive, 5).is_ok());
+        assert!(ensure_archive_size_is_sane(&mut archive, 4).is_err());
+    }
 
     #[test]
     fn test_reader_with_patch() {

@@ -69,8 +69,22 @@ pub fn print_page(
             }
         };
 
-        let line_iterator = reader.lines().flat_map(|line_result| match line_result {
-            Ok(line) => Some(LineType::from(line.as_str())),
+        let line_iterator = reader.lines().filter_map(|line_result| match line_result {
+            Ok(mut line) => {
+                if line.chars().any(|c| c.is_control() && c != '\t') {
+                    line = line
+                        .chars()
+                        .map(|c| {
+                            if c.is_control() && c != '\t' {
+                                '\u{FFFD}'
+                            } else {
+                                c
+                            }
+                        })
+                        .collect();
+                }
+                Some(LineType::from(line.as_str()))
+            }
             Err(e) => {
                 warn!("Could not read line from reader: {e:?}");
                 None
