@@ -419,6 +419,55 @@ fn test_update_cache_default_features() {
         .stdout(contains("A test page."));
 }
 
+fn assert_update_uses_proxy(scheme: &str, proxy_var: &str, port: u16) {
+    let proxy = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let proxy_url = format!("http://{}", proxy.server_addr());
+    let testenv = TestEnv::new();
+    testenv.append_to_config(&format!(
+        "updates.archive_source = '{scheme}://tealdeer-proxy.invalid'\n"
+    ));
+    let mut command = testenv.command();
+    command
+        .args(["--update"])
+        .env_remove("HTTP_PROXY")
+        .env_remove("http_proxy")
+        .env_remove("HTTPS_PROXY")
+        .env_remove("https_proxy")
+        .env_remove("ALL_PROXY")
+        .env_remove("all_proxy")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .env(proxy_var, proxy_url);
+
+    let proxy_request = std::thread::spawn(move || {
+        let request = proxy
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .expect("no request reached the proxy");
+        assert_eq!(request.method(), &tiny_http::Method::Connect);
+        assert_eq!(request.url(), format!("tealdeer-proxy.invalid:{port}"));
+        // Reject the tunnel so the test never needs an upstream server.
+        request.respond(tiny_http::Response::empty(502)).unwrap();
+    });
+
+    assert_cmd::Command::from_std(command)
+        .timeout(Duration::from_secs(10))
+        .assert()
+        .failure()
+        .stderr(contains("Could not download tldr pages"));
+    proxy_request.join().unwrap();
+}
+
+#[test]
+fn test_update_uses_http_proxy() {
+    assert_update_uses_proxy("http", "HTTP_PROXY", 80);
+}
+
+#[test]
+fn test_update_uses_https_proxy() {
+    assert_update_uses_proxy("https", "HTTPS_PROXY", 443);
+}
+
 #[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
 #[test]
 fn test_update_cache_rustls_webpki() {

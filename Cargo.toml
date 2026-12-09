@@ -40,6 +40,7 @@ escargot = "0.5"
 predicates = "3.1.2"
 tempfile = "3.1.0"
 filetime = "0.2.10"
+tiny_http = "0.12"
 
 [features]
 # native-tls is not enabled by default, because it is difficult to build for musl
