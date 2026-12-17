@@ -202,8 +202,11 @@ fn main() -> ExitCode {
         ColorOptions::Never => false,
     };
 
+    let quiet = args.quiet;
     try_main(args, enable_styles).unwrap_or_else(|error| {
-        print_error(enable_styles, &error);
+        if !quiet {
+            print_error(enable_styles, &error);
+        }
         ExitCode::FAILURE
     })
 }
@@ -333,6 +336,9 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
             );
 
             if let Err(e) = result {
+                if args.quiet {
+                    return Ok(ExitCode::FAILURE);
+                }
                 print_error(enable_styles, &e);
 
                 eprintln!();
@@ -421,7 +427,7 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
     // Show command from cache
     if !command.is_empty() {
         // TODO: remove in tealdeer 1.10
-        if cache.old_custom_pages_exist()? {
+        if !args.quiet && cache.old_custom_pages_exist()? {
             print_warning(
                 enable_styles,
                 &format!(

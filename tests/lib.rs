@@ -1769,3 +1769,18 @@ mod placeholder_format {
             .stdout(eq(include_str!("rendered/playerctl-both.expected")));
     }
 }
+
+#[test]
+fn test_quiet_errors() {
+    let testenv = TestEnv::new().install_default_cache();
+
+    // Errors reported through the top-level handler are silenced too,
+    // while the exit code still reports the failure.
+    testenv
+        .command()
+        .args(["../escape", "--quiet"])
+        .assert()
+        .failure()
+        .stdout(is_empty())
+        .stderr(is_empty());
+}

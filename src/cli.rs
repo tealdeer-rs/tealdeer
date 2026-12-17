@@ -92,7 +92,7 @@ pub(crate) struct Cli {
     #[arg(short = 'r', long = "raw", requires = "command_or_file")]
     pub raw: bool,
 
-    /// Suppress informational messages
+    /// Suppress informational messages, warnings and errors
     #[arg(short = 'q', long = "quiet")]
     pub quiet: bool,
 

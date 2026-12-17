@@ -18,7 +18,7 @@ complete -c tldr -s L -l config-path          -d 'Override config file location'
 complete -c tldr -s L -l override-config      -d 'Override config values after reading config file' -x
 complete -c tldr      -l pager                -d 'Use a pager to page output' -f
 complete -c tldr -s r -l raw                  -d 'Display the raw markdown instead of rendering it' -f
-complete -c tldr -s q -l quiet                -d 'Suppress informational messages' -f
+complete -c tldr -s q -l quiet                -d 'Suppress informational messages, warnings and errors' -f
 complete -c tldr      -l show-paths           -d 'Show file and directory paths used by tealdeer' -f
 complete -c tldr      -l seed-config          -d 'Create a basic config' -f
 complete -c tldr      -l color                -d 'Controls when to use color' -xa 'always auto never'

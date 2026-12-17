@@ -23,7 +23,7 @@ Options:
                                     `updates.auto_update = true`)
       --pager                       Use a pager to page output
   -r, --raw                         Display the raw markdown instead of rendering it
-  -q, --quiet                       Suppress informational messages
+  -q, --quiet                       Suppress informational messages, warnings and errors
       --show-paths                  Show file and directory paths used by tealdeer
       --seed-config                 Create a basic config
       --color <WHEN>                Control whether to use color [possible values: always, auto,
