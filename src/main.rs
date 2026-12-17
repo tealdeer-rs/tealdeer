@@ -280,7 +280,7 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
     }
 
     // The tealdeer page is embedded in the binary, no cache needed
-    if command == "tealdeer" {
+    if command == NAME {
         print_page(
             TEALDEER_PAGE.as_bytes(),
             args.raw,
@@ -406,7 +406,7 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
     if args.list {
         let mut stdout = io::stdout().lock();
 
-        for page in cache.list_pages()? {
+        for page in cache.list_pages(&[NAME])? {
             if let Err(error) = writeln!(stdout, "{page}") {
                 if error.kind() == io::ErrorKind::BrokenPipe {
                     return Ok(ExitCode::SUCCESS);
