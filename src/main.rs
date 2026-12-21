@@ -47,7 +47,6 @@ mod cli;
 mod config;
 pub mod extensions;
 mod formatter;
-mod line_iterator;
 mod output;
 mod types;
 mod utils;

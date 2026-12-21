@@ -2,10 +2,15 @@
 
 use std::{
     fs::{self, File, create_dir_all},
-    io::{self, Write},
+    io::{self, BufRead, BufReader, Write},
+    net::TcpListener,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread,
     time::{Duration, SystemTime},
 };
 
@@ -16,8 +21,83 @@ use predicates::{
     prelude::predicate::str::{contains, diff, is_empty, is_match},
 };
 use tempfile::{Builder as TempfileBuilder, TempDir};
+use zip::{ZipWriter, write::SimpleFileOptions};
 
 pub static TLDR_PAGES_DIR: &str = "tldr-pages";
+
+struct LocalArchiveServer {
+    url: String,
+    stop: Arc<AtomicBool>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl LocalArchiveServer {
+    fn new() -> Self {
+        let mut zip = ZipWriter::new(io::Cursor::new(Vec::new()));
+        zip.start_file("common/sl.md", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"# sl\n\n> A test page.\n\n- Run:\n\n`sl`\n")
+            .unwrap();
+        let archive = zip.finish().unwrap().into_inner();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = Arc::clone(&stop);
+        let thread = thread::spawn(move || {
+            while !thread_stop.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(2)))
+                            .unwrap();
+                        let mut request = String::new();
+                        BufReader::new(&mut stream).read_line(&mut request).unwrap();
+                        let found = request.starts_with("GET /tldr-pages.en.zip ")
+                            || request.starts_with("GET /tldr-pages.it.zip ");
+                        let (status, body) = if found {
+                            ("200 OK", archive.as_slice())
+                        } else {
+                            ("404 Not Found", &[][..])
+                        };
+                        write!(
+                            stream,
+                            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .unwrap();
+                        stream.write_all(body).unwrap();
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("local archive server failed: {error}"),
+                }
+            }
+        });
+        Self {
+            url,
+            stop,
+            thread: Some(thread),
+        }
+    }
+
+    fn configure(&self, testenv: &TestEnv) {
+        testenv.append_to_config(format!("updates.archive_source = '{}'\n", self.url));
+    }
+}
+
+impl Drop for LocalArchiveServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let result = self.thread.take().unwrap().join();
+        if !thread::panicking() {
+            result.unwrap();
+        }
+    }
+}
 
 struct TestEnv {
     _test_dir: TempDir,
@@ -248,7 +328,7 @@ fn test_load_the_correct_config() {
 
     testenv
         .command()
-        .args(["--color", "always", "inkscape-v2"])
+        .args(["--color", "always", "inkscape"])
         .assert()
         .success()
         .stdout(diff(expected_default));
@@ -264,7 +344,7 @@ fn test_load_the_correct_config() {
                 .join("config-secondary.toml")
                 .to_str()
                 .unwrap(),
-            "inkscape-v2",
+            "inkscape",
         ])
         .assert()
         .success()
@@ -311,10 +391,11 @@ fn test_tealdeer_page_works_without_cache() {
         .stdout(contains("for your installed tealdeer version"));
 }
 
-#[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
 #[test]
 fn test_update_cache_default_features() {
     let testenv = TestEnv::new();
+    let server = LocalArchiveServer::new();
+    server.configure(&testenv);
 
     testenv
         .command()
@@ -330,7 +411,12 @@ fn test_update_cache_default_features() {
         .success()
         .stderr(contains("Successfully updated cache."));
 
-    testenv.command().args(["sl"]).assert().success();
+    testenv
+        .command()
+        .args(["sl"])
+        .assert()
+        .success()
+        .stdout(contains("A test page."));
 }
 
 fn assert_update_uses_proxy(scheme: &str, proxy_var: &str, port: u16) {
@@ -411,7 +497,7 @@ fn test_update_cache_rustls_webpki() {
 
 #[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
 #[test]
-fn test_update_cache_native_tls() {
+fn test_update_cache_rustls_native_roots() {
     let testenv = TestEnv::new()
         .no_default_features()
         .with_feature("rustls-with-native-roots");
@@ -433,10 +519,36 @@ fn test_update_cache_native_tls() {
     testenv.command().args(["sl"]).assert().success();
 }
 
+#[cfg(feature = "native-tls")]
 #[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
+#[test]
+fn test_update_cache_native_tls() {
+    let testenv = TestEnv::new()
+        .no_default_features()
+        .with_feature("native-tls");
+
+    testenv
+        .command()
+        .args(["sl"])
+        .assert()
+        .failure()
+        .stderr(contains("Page cache not found. Please run `tldr --update`"));
+
+    testenv
+        .command()
+        .args(["--update"])
+        .assert()
+        .success()
+        .stderr(contains("Successfully updated cache."));
+
+    testenv.command().args(["sl"]).assert().success();
+}
+
 #[test]
 fn test_quiet_cache() {
     let testenv = TestEnv::new();
+    let server = LocalArchiveServer::new();
+    server.configure(&testenv);
     testenv
         .command()
         .args(["--update", "--quiet"])
@@ -625,7 +737,6 @@ fn test_warn_cache_age_never() {
         .stderr(contains("The cache hasn't been updated for ").not());
 }
 
-#[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
 #[test]
 fn test_create_cache_directory_path() {
     let testenv = TestEnv::new().remove_initial_config();
@@ -635,6 +746,8 @@ fn test_create_cache_directory_path() {
         "directories.cache_dir = '{}'\n",
         internal_cache_dir.to_str().unwrap()
     ));
+    let server = LocalArchiveServer::new();
+    server.configure(&testenv);
 
     let mut command = testenv.command();
 
@@ -912,21 +1025,10 @@ fn _test_correct_rendering(page: &str, expected: &'static str, additional_args: 
         .stdout(diff(expected));
 }
 
-/// An end-to-end integration test for direct file rendering (v1 syntax).
 #[test]
-fn test_correct_rendering_v1() {
+fn test_correct_rendering() {
     _test_correct_rendering(
-        "inkscape-v1",
-        include_str!("rendered/inkscape-default.expected"),
-        &["--color", "always"],
-    );
-}
-
-/// An end-to-end integration test for direct file rendering (v2 syntax).
-#[test]
-fn test_correct_rendering_v2() {
-    _test_correct_rendering(
-        "inkscape-v2",
+        "inkscape",
         include_str!("rendered/inkscape-default.expected"),
         &["--color", "always"],
     );
@@ -937,7 +1039,7 @@ fn test_correct_rendering_v2() {
 /// will not use styling since output is not stdout.
 fn test_rendering_color_auto() {
     _test_correct_rendering(
-        "inkscape-v2",
+        "inkscape",
         include_str!("rendered/inkscape-default-no-color.expected"),
         &["--color", "auto"],
     );
@@ -947,7 +1049,7 @@ fn test_rendering_color_auto() {
 /// An end-to-end integration test for direct file rendering with the `--color never` option.
 fn test_rendering_color_never() {
     _test_correct_rendering(
-        "inkscape-v2",
+        "inkscape",
         include_str!("rendered/inkscape-default-no-color.expected"),
         &["--color", "never"],
     );
@@ -965,7 +1067,7 @@ fn test_rendering_with_indentation() {
 
     testenv
         .command()
-        .args(["--color", "never", "inkscape-v2"])
+        .args(["--color", "never", "inkscape"])
         .assert()
         .success()
         .stdout(diff(expected_custom_indentation));
@@ -991,7 +1093,7 @@ fn test_correct_rendering_with_config() {
 
     testenv
         .command()
-        .args(["--color", "always", "inkscape-v2"])
+        .args(["--color", "always", "inkscape"])
         .assert()
         .success()
         .stdout(diff(expected));
@@ -1006,7 +1108,7 @@ fn test_show_title_config() {
 
     testenv
         .command()
-        .args(["--color", "always", "inkscape-v2"])
+        .args(["--color", "always", "inkscape"])
         .assert()
         .success()
         .stdout(diff(expected_no_title));
@@ -1018,7 +1120,7 @@ fn test_show_title_config() {
 
     testenv
         .command()
-        .args(["inkscape-v2"])
+        .args(["inkscape"])
         .assert()
         .success()
         .stdout(diff(expected_no_color));
@@ -1027,7 +1129,7 @@ fn test_show_title_config() {
 
     testenv
         .command()
-        .args(["--color", "always", "inkscape-v2"])
+        .args(["--color", "always", "inkscape"])
         .assert()
         .success()
         .stdout(diff(expected));
@@ -1231,10 +1333,11 @@ fn test_search_language_precedence() {
     run(env_cases);
 }
 
-#[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
 #[test]
 fn test_update_language_arg() {
     let testenv = TestEnv::new();
+    let server = LocalArchiveServer::new();
+    server.configure(&testenv);
     testenv
         .command()
         .env("LANG", "it")
@@ -1358,10 +1461,11 @@ fn test_multi_platform_list_flag_rendering() {
         .stdout("common\ndel\ndir\nls\nrm\nwinux\n");
 }
 
-#[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
 #[test]
 fn test_autoupdate_cache() {
     let testenv = TestEnv::new();
+    let server = LocalArchiveServer::new();
+    server.configure(&testenv);
 
     // The first time, if automatic updates are disabled, the cache should not be found
     testenv
@@ -1429,11 +1533,11 @@ fn test_custom_page_overwrites() {
     let testenv = TestEnv::new().write_custom_pages_config();
 
     // Add file that should be ignored to the cache dir
-    testenv.add_entry("inkscape-v2", "");
+    testenv.add_entry("inkscape", "");
     // Add .page.md file to custom_pages_dir
     testenv.add_page_entry(
-        "inkscape-v2",
-        include_str!("cache/pages.en/common/inkscape-v2.md"),
+        "inkscape",
+        include_str!("cache/pages.en/common/inkscape.md"),
     );
 
     // Load expected output
@@ -1441,7 +1545,7 @@ fn test_custom_page_overwrites() {
 
     testenv
         .command()
-        .args(["inkscape-v2", "--color", "never"])
+        .args(["inkscape", "--color", "never"])
         .assert()
         .success()
         .stdout(diff(expected));
@@ -1459,7 +1563,7 @@ fn test_custom_patch_appends_to_common() {
 
     testenv
         .command()
-        .args(["inkscape-v2", "--color", "never"])
+        .args(["inkscape", "--color", "never"])
         .assert()
         .success()
         .stdout(diff(expected));
@@ -1475,8 +1579,8 @@ fn test_custom_patch_does_not_append_to_custom() {
 
     // In addition to the page in the cache, add the same page as a custom page.
     testenv.add_page_entry(
-        "inkscape-v2",
-        include_str!("cache/pages.en/common/inkscape-v2.md"),
+        "inkscape",
+        include_str!("cache/pages.en/common/inkscape.md"),
     );
 
     // Load expected output
@@ -1484,7 +1588,7 @@ fn test_custom_patch_does_not_append_to_custom() {
 
     testenv
         .command()
-        .args(["inkscape-v2", "--color", "never"])
+        .args(["inkscape", "--color", "never"])
         .assert()
         .success()
         .stdout(diff(expected));
@@ -1539,7 +1643,7 @@ fn test_raw_render_file() {
     let path = testenv
         .cache_dir()
         .join(TLDR_PAGES_DIR)
-        .join("pages.en/common/inkscape-v1.md");
+        .join("pages.en/common/inkscape.md");
     let mut args = vec!["--color", "never", "-f", &path.to_str().unwrap()];
 
     // Default render
@@ -1559,7 +1663,7 @@ fn test_raw_render_file() {
         .args(&args)
         .assert()
         .success()
-        .stdout(diff(include_str!("cache/pages.en/common/inkscape-v1.md")));
+        .stdout(diff(include_str!("cache/pages.en/common/inkscape.md")));
 }
 
 fn touch_custom_page(testenv: &TestEnv) {

@@ -136,33 +136,8 @@ pub enum LineType {
     Other(String),
 }
 
-impl<'a> From<&'a str> for LineType {
-    /// Convert a string slice to a `LineType`. Newlines and trailing whitespace are trimmed.
-    fn from(line: &'a str) -> Self {
-        let trimmed: &str = line.trim_end();
-        let mut chars = trimmed.chars();
-        match chars.next() {
-            None => Self::Empty,
-            Some('#') => Self::Title(
-                trimmed
-                    .trim_start_matches(|chr: char| chr == '#' || chr.is_whitespace())
-                    .into(),
-            ),
-            Some('>') => Self::Description(
-                trimmed
-                    .trim_start_matches(|chr: char| chr == '>' || chr.is_whitespace())
-                    .into(),
-            ),
-            Some(' ') => Self::ExampleCode(trimmed.trim_start_matches(char::is_whitespace).into()),
-            Some(_) => Self::ExampleText(trimmed.into()),
-        }
-    }
-}
-
-impl LineType {
-    /// Support for old format.
-    /// TODO: Remove once old format has been phased out!
-    pub fn from_v1(line: &str) -> Self {
+impl From<&str> for LineType {
+    fn from(line: &str) -> Self {
         let trimmed = line.trim();
         let mut chars = trimmed.chars();
         match chars.next() {
@@ -217,32 +192,5 @@ impl fmt::Display for PathSource {
                 Self::Cli => "command line argument",
             }
         )
-    }
-}
-
-#[cfg(test)]
-mod test {
-    use super::LineType;
-
-    #[test]
-    fn test_linetype_from_str() {
-        assert_eq!(LineType::from(""), LineType::Empty);
-        assert_eq!(LineType::from(" \n \r"), LineType::Empty);
-        assert_eq!(
-            LineType::from("# Hello there"),
-            LineType::Title("Hello there".into())
-        );
-        assert_eq!(
-            LineType::from("> tis a description \n"),
-            LineType::Description("tis a description".into())
-        );
-        assert_eq!(
-            LineType::from("some command "),
-            LineType::ExampleText("some command".into())
-        );
-        assert_eq!(
-            LineType::from("    $ cargo run "),
-            LineType::ExampleCode("$ cargo run".into())
-        );
     }
 }

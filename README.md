@@ -63,15 +63,16 @@ To run lints:
     $ cargo clean && cargo clippy
 
 
-### AI Policy
+### AI/LLM Usage
 
-Using AI is generally discouraged. However, if it is used as part of a contribution, the contributor MUST:
+While we appreciate all interest in helping the tealdeer project, we think that there is little value in contributing LLM generated code to tealdeer.
+Please refrain from opening issues or pull requests that contain only LLM output.
+If an issue or a pull request shows signs of being LLM generated, it might be closed without further justification.
+This also applies to issue and pull request comments.
+If you use AI tools to help with communication, please add a note at the beginning of your message.
 
-1. Clearly mark what parts (if any) of a contribution were created with the help of AI tools. This includes issue and pull request comments.
-2. Check all output of AI tools before sharing it with others in the tealdeer project.
-3. Not post slop, spam, or low quality contributions. This includes pull request descriptions and comments with excessive text and markdown flair.
-4. Leave small or easy tasks to new contributors who want to learn without the use of AI. This is to maintain the presence of the `good-first-issue` tag.
-5. Be respectful of everyone's time: *maintainers and other contributors will be reviewing your PRs.*
+We are happy to give guidance or help to new human contributors to make contributing to tealdeer more accessible and pleasant.
+Feel free to open a draft PR early on to ask for help, or reach out by posting a comment on an issue.
 
 
 ## MSRV (Minimally Supported Rust Version)
