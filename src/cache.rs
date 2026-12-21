@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File},
-    io::{Cursor, ErrorKind, Read},
+    io::{Cursor, ErrorKind, Read, Seek},
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -20,6 +20,19 @@ use crate::{
 };
 
 pub static TLDR_PAGES_DIR: &str = "tldr-pages";
+
+/// Upper bound on the size of a downloaded tldr-pages archive. The real
+/// archives are a few MB at most; this just caps how much memory an
+/// unexpectedly large (or malicious) response can make us allocate.
+const MAX_ARCHIVE_DOWNLOAD_SIZE: u64 = 64 * 1024 * 1024; // 64 MiB
+
+/// Upper bound on the total uncompressed size we're willing to extract from
+/// a single archive, and on the compression ratio of any one entry in it.
+/// These are declared sizes read from the zip's central directory, so
+/// checking them doesn't require decompressing anything; it just stops us
+/// from acting on a zip bomb's numbers before we start extracting.
+const MAX_EXTRACTED_SIZE: u64 = 256 * 1024 * 1024; // 256 MiB
+const MAX_COMPRESSION_RATIO: u64 = 1024;
 
 #[derive(Clone)]
 pub struct CacheConfig<'a> {
@@ -247,6 +260,8 @@ impl<'a> Cache<'a> {
         for (lang, archive) in &mut archives {
             if let Some(archive) = archive {
                 info!("Extracting archive for {lang:?}");
+                Self::check_archive_size(archive)
+                    .with_context(|| format!("Refusing to extract archive for {lang:?}"))?;
                 archive.extract(self.config.pages_directory.join(lang.directory_name()))?;
             } else {
                 info!("No archive found for {lang:?}");
@@ -332,6 +347,31 @@ impl PlatformType {
 }
 
 impl Cache<'_> {
+    /// Check the declared (uncompressed) sizes in a zip archive's central
+    /// directory against [`MAX_EXTRACTED_SIZE`] and [`MAX_COMPRESSION_RATIO`],
+    /// without decompressing anything. This is enough to reject a zip bomb,
+    /// since its whole point is a huge *declared* uncompressed size relative
+    /// to the bytes actually stored.
+    fn check_archive_size<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<()> {
+        let mut total_size: u64 = 0;
+        for i in 0..archive.len() {
+            let entry = archive.by_index(i)?;
+            let size = entry.size();
+            let compressed_size = entry.compressed_size().max(1);
+            ensure!(
+                size / compressed_size <= MAX_COMPRESSION_RATIO,
+                "Entry {:?} has a suspicious compression ratio ({size} / {compressed_size})",
+                entry.name(),
+            );
+            total_size = total_size.saturating_add(size);
+            ensure!(
+                total_size <= MAX_EXTRACTED_SIZE,
+                "Archive would extract to more than {MAX_EXTRACTED_SIZE} bytes"
+            );
+        }
+        Ok(())
+    }
+
     fn build_client(tls_backend: TlsBackend) -> Agent {
         let tls_builder = match tls_backend {
             #[cfg(feature = "native-tls")]
@@ -362,7 +402,17 @@ impl Cache<'_> {
         match response {
             Ok(response) if response.status().is_success() => {
                 let mut buf: Vec<u8> = Vec::new();
-                response.into_body().into_reader().read_to_end(&mut buf)?;
+                // Cap how much we'll read, rather than trusting the server (or a
+                // MITM'd connection) to send a reasonably sized archive.
+                let mut limited = response
+                    .into_body()
+                    .into_reader()
+                    .take(MAX_ARCHIVE_DOWNLOAD_SIZE + 1);
+                limited.read_to_end(&mut buf)?;
+                ensure!(
+                    (buf.len() as u64) <= MAX_ARCHIVE_DOWNLOAD_SIZE,
+                    "Archive at {archive_url} exceeds the maximum allowed download size of {MAX_ARCHIVE_DOWNLOAD_SIZE} bytes"
+                );
                 debug!("{} bytes downloaded", buf.len());
                 Ok(Some(buf))
             }
@@ -427,5 +477,45 @@ mod tests {
         reader.read_to_end(&mut buf).unwrap();
 
         assert_eq!(&buf, b"Hello\n");
+    }
+
+    fn zip_with_entry(
+        name: &str,
+        contents: &[u8],
+        method: zip::CompressionMethod,
+    ) -> ZipArchive<Cursor<Vec<u8>>> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .start_file(
+                name,
+                zip::write::SimpleFileOptions::default().compression_method(method),
+            )
+            .unwrap();
+        writer.write_all(contents).unwrap();
+        let cursor = writer.finish().unwrap();
+        ZipArchive::new(cursor).unwrap()
+    }
+
+    #[test]
+    fn test_check_archive_size_accepts_a_normal_archive() {
+        let mut archive = zip_with_entry(
+            "linux/tar.md",
+            b"# tar\n\nArchiving utility.",
+            zip::CompressionMethod::Deflated,
+        );
+        Cache::check_archive_size(&mut archive).unwrap();
+    }
+
+    #[test]
+    fn test_check_archive_size_rejects_a_high_compression_ratio() {
+        // A real tldr page is a few hundred bytes to a few KB; 16 MiB of a
+        // single repeated byte is already implausible, and compresses down
+        // to a tiny fraction of that, giving a compression ratio no genuine
+        // page would have.
+        let contents = vec![0u8; 16 * 1024 * 1024];
+        let mut archive =
+            zip_with_entry("linux/tar.md", &contents, zip::CompressionMethod::Deflated);
+        let err = Cache::check_archive_size(&mut archive).unwrap_err();
+        assert!(err.to_string().contains("compression ratio"));
     }
 }

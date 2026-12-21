@@ -102,23 +102,80 @@ fn print_snippet(
     use PageSnippet::*;
 
     match snip {
-        CommandName(s) | Title(s) => write!(writer, "{}", s.paint(style.command_name)),
-        Placeholder(s) => write!(writer, "{}", s.paint(style.example_variable)),
-        PlaceholderVariants { short, long } => match placeholder_format {
-            PlaceholderFormat::Short => write!(writer, "{}", short.paint(style.example_code)),
-            PlaceholderFormat::Long => write!(writer, "{}", long.paint(style.example_code)),
-            PlaceholderFormat::Both => {
-                write!(
-                    writer,
-                    "{}",
-                    format!("[{short}|{long}]").paint(style.example_code)
-                )
+        CommandName(s) | Title(s) => {
+            write!(writer, "{}", sanitize(s).paint(style.command_name))
+        }
+        Placeholder(s) => write!(writer, "{}", sanitize(s).paint(style.example_variable)),
+        PlaceholderVariants { short, long } => {
+            let short = sanitize(short);
+            let long = sanitize(long);
+            match placeholder_format {
+                PlaceholderFormat::Short => write!(writer, "{}", short.paint(style.example_code)),
+                PlaceholderFormat::Long => write!(writer, "{}", long.paint(style.example_code)),
+                PlaceholderFormat::Both => {
+                    write!(
+                        writer,
+                        "{}",
+                        format!("[{short}|{long}]").paint(style.example_code)
+                    )
+                }
             }
-        },
-        NormalCode(s) => write!(writer, "{}", s.paint(style.example_code)),
-        Description(s) => write!(writer, "{}", s.paint(style.description)),
-        Text(s) => write!(writer, "{}", s.paint(style.example_text)),
+        }
+        NormalCode(s) => write!(writer, "{}", sanitize(s).paint(style.example_code)),
+        Description(s) => write!(writer, "{}", sanitize(s).paint(style.description)),
+        Text(s) => write!(writer, "{}", sanitize(s).paint(style.example_text)),
         Indent(n) => write!(writer, "{:n$}", ' '),
         Linebreak => writeln!(writer),
+    }
+}
+
+/// Strip ASCII control characters (including the ESC that starts a terminal
+/// escape sequence) from tldr-page content before it reaches the terminal.
+/// A compromised page or mirror could otherwise embed a sequence that does
+/// more than just color text, e.g. hiding/rewriting what's displayed or
+/// (on some terminals) triggering OSC-based side effects.
+///
+/// Returns a borrowed `Cow` in the common case where nothing needed removing.
+fn sanitize(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.bytes().any(|b| b.is_ascii_control()) {
+        s.chars().filter(|c| !c.is_ascii_control()).collect()
+    } else {
+        std::borrow::Cow::Borrowed(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize;
+
+    #[test]
+    fn sanitize_leaves_plain_text_untouched() {
+        assert_eq!(
+            sanitize("tar -xzf {{archive.tar.gz}}"),
+            "tar -xzf {{archive.tar.gz}}"
+        );
+    }
+
+    #[test]
+    fn sanitize_strips_escape_sequences() {
+        // The ESC byte that starts an ANSI/OSC escape sequence is removed;
+        // the rest of the (otherwise printable) sequence is left as text,
+        // so it can no longer be interpreted as a control sequence.
+        let malicious = "safe\x1b[31mred\x1b[0mtext";
+        assert_eq!(sanitize(malicious), "safe[31mred[0mtext");
+        assert!(!sanitize(malicious).contains('\x1b'));
+    }
+
+    #[test]
+    fn sanitize_strips_other_control_characters() {
+        assert_eq!(sanitize("a\x07b\x1bc\x7fd"), "abcd");
+    }
+
+    #[test]
+    fn sanitize_keeps_borrowed_when_unchanged() {
+        assert!(matches!(
+            sanitize("no control chars here"),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 }
