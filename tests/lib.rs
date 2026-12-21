@@ -5,6 +5,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime},
 };
 
@@ -337,7 +338,7 @@ fn assert_update_uses_proxy(scheme: &str, proxy_var: &str, port: u16) {
     let proxy_url = format!("http://{}", proxy.server_addr());
     let testenv = TestEnv::new();
     testenv.append_to_config(&format!(
-        "updates.archive_source = '{scheme}://tealdeer-proxy.invalid'\n"
+        "updates.archive_source = '{scheme}://archive-source.invalid'\n"
     ));
     let mut command = testenv.command();
     command
@@ -352,33 +353,36 @@ fn assert_update_uses_proxy(scheme: &str, proxy_var: &str, port: u16) {
         .env_remove("no_proxy")
         .env(proxy_var, proxy_url);
 
-    let proxy_request = std::thread::spawn(move || {
-        let request = proxy
-            .recv_timeout(Duration::from_secs(10))
-            .unwrap()
-            .expect("no request reached the proxy");
-        assert_eq!(request.method(), &tiny_http::Method::Connect);
-        assert_eq!(request.url(), format!("tealdeer-proxy.invalid:{port}"));
-        // Reject the tunnel so the test never needs an upstream server.
-        request.respond(tiny_http::Response::empty(502)).unwrap();
+    let handled_proxy_requests = AtomicU64::new(0);
+    std::thread::scope(|s| {
+        let handled_proxy_requests = &handled_proxy_requests;
+        s.spawn(move || {
+            let request = proxy
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+                .expect("no request reached the proxy");
+            assert_eq!(request.method(), &tiny_http::Method::Connect);
+            assert_eq!(request.url(), format!("archive-source.invalid:{port}"));
+            // Reject the tunnel so the test never needs an upstream server.
+            request.respond(tiny_http::Response::empty(502)).unwrap();
+            handled_proxy_requests.fetch_add(1, Ordering::SeqCst);
+        });
+
+        assert_cmd::Command::from_std(command)
+            .timeout(Duration::from_secs(10))
+            .assert()
+            .failure()
+            .stderr(contains("Could not download tldr pages"));
     });
-
-    assert_cmd::Command::from_std(command)
-        .timeout(Duration::from_secs(10))
-        .assert()
-        .failure()
-        .stderr(contains("Could not download tldr pages"));
-    proxy_request.join().unwrap();
+    assert_eq!(handled_proxy_requests.load(Ordering::SeqCst), 1);
 }
 
 #[test]
-fn test_update_uses_http_proxy() {
+fn test_update_uses_proxy() {
     assert_update_uses_proxy("http", "HTTP_PROXY", 80);
-}
-
-#[test]
-fn test_update_uses_https_proxy() {
+    assert_update_uses_proxy("http", "ALL_PROXY", 80);
     assert_update_uses_proxy("https", "HTTPS_PROXY", 443);
+    assert_update_uses_proxy("https", "ALL_PROXY", 443);
 }
 
 #[cfg_attr(feature = "ignore-online-tests", ignore = "online test")]
