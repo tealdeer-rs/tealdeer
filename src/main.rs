@@ -64,6 +64,7 @@ use crate::{
 };
 
 const NAME: &str = "tealdeer";
+const BUILTIN_PAGE_NAME: &str = "tealdeer";
 static TEALDEER_PAGE: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/pages/tealdeer.md"));
 
@@ -280,7 +281,7 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
     }
 
     // The tealdeer page is embedded in the binary, no cache needed
-    if command == "tealdeer" {
+    if command == BUILTIN_PAGE_NAME {
         print_page(
             TEALDEER_PAGE.as_bytes(),
             args.raw,
@@ -404,9 +405,14 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
     };
 
     if args.list {
+        let mut pages = cache.list_pages()?;
+        pages.push(BUILTIN_PAGE_NAME.to_owned());
+        pages.sort_unstable();
+        pages.dedup();
+
         let mut stdout = io::stdout().lock();
 
-        for page in cache.list_pages()? {
+        for page in pages {
             if let Err(error) = writeln!(stdout, "{page}") {
                 if error.kind() == io::ErrorKind::BrokenPipe {
                     return Ok(ExitCode::SUCCESS);

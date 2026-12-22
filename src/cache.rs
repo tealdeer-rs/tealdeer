@@ -127,7 +127,7 @@ impl<'a> Cache<'a> {
         None
     }
 
-    pub fn list_pages(&self) -> Result<impl IntoIterator<Item = String> + use<>> {
+    pub fn list_pages(&self) -> Result<Vec<String>> {
         let mut pages = Vec::new();
 
         let mut append_all = |directory: &Path, suffix: &str| -> Result<()> {
@@ -173,8 +173,6 @@ impl<'a> Cache<'a> {
             append_all(custom_pages_dir, ".page.md")?;
         }
 
-        pages.sort_unstable();
-        pages.dedup();
         Ok(pages)
     }
 
