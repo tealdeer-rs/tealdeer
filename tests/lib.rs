@@ -1719,14 +1719,11 @@ fn test_failure_on_unknown_field_in_override_config() {
 
 #[test]
 fn test_list_no_duplicate_tealdeer_page() {
-    // Given
     let testenv = TestEnv::new().write_custom_pages_config();
 
     testenv.add_entry("tealdeer", "");
     testenv.add_page_entry("tealdeer", "");
 
-    // When
-    // Then
     testenv
         .command()
         .args(["--list"])
