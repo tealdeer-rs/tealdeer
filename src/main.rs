@@ -405,8 +405,12 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
 
     if args.list {
         let mut stdout = io::stdout().lock();
+        let mut pages: Vec<_> = cache.list_pages()?.into_iter().collect();
+        pages.push("tealdeer".to_string());
+        pages.sort_unstable();
+        pages.dedup();
 
-        for page in cache.list_pages()? {
+        for page in pages {
             if let Err(error) = writeln!(stdout, "{page}") {
                 if error.kind() == io::ErrorKind::BrokenPipe {
                     return Ok(ExitCode::SUCCESS);
