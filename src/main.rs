@@ -440,14 +440,17 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
 
         let Some(result) = cache.find_page(&command) else {
             if !args.quiet {
-                print_warning(
-                    enable_styles,
-                    &format!(
-                        "Page `{command}` not found in cache.\n\
-                         Try updating with `tldr --update`, or submit a pull request to:\n\
-                         https://github.com/tldr-pages/tldr"
-                    ),
+                let mut message = format!(
+                    "Page `{command}` not found in cache.\n\
+                     Try updating with `tldr --update`, or submit a pull request to:\n\
+                     https://github.com/tldr-pages/tldr"
                 );
+                if cache.has_patch(&command) {
+                    message.push_str(&format!(
+                        "\nNote: a custom patch `{command}.patch.md` exists, but it is only applied when the base page is present."
+                    ));
+                }
+                print_warning(enable_styles, &message);
             }
             return Ok(ExitCode::FAILURE);
         };

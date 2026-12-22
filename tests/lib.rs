@@ -611,6 +611,28 @@ fn test_quiet_failures() {
 }
 
 #[test]
+fn test_orphaned_patch_note() {
+    let testenv = TestEnv::new().write_custom_pages_config();
+    testenv.add_entry("existing", "");
+    testenv.add_patch_entry("orphan", "- custom patch addition\n");
+
+    testenv
+        .command()
+        .arg("orphan")
+        .assert()
+        .failure()
+        .stderr(contains("Page `orphan` not found in cache."))
+        .stderr(contains("orphan.patch.md"));
+
+    testenv
+        .command()
+        .arg("existing")
+        .assert()
+        .success()
+        .stderr(contains(".patch.md").not());
+}
+
+#[test]
 fn test_list_broken_pipe() {
     let testenv = TestEnv::new().install_default_cache();
 

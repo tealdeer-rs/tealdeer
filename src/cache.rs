@@ -127,6 +127,12 @@ impl<'a> Cache<'a> {
         None
     }
 
+    pub fn has_patch(&self, command: &str) -> bool {
+        self.config.custom_pages_directory.is_some_and(|dir| {
+            dir.join(format!("{command}.patch.md")).is_file()
+        })
+    }
+
     pub fn list_pages(&self) -> Result<impl IntoIterator<Item = String> + use<>> {
         let mut pages = Vec::new();
 
