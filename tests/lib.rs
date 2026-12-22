@@ -1334,6 +1334,63 @@ fn test_search_language_precedence() {
 }
 
 #[test]
+fn test_platform_precedence_over_language() {
+    let testenv = TestEnv::new();
+    testenv.add_os_lang_entry(
+        "linux",
+        "en",
+        "os-lang",
+        "# os-lang\n\n> linux-english",
+    );
+    testenv.add_os_lang_entry(
+        "linux",
+        "de",
+        "os-lang",
+        "# os-lang\n\n> linux-german",
+    );
+    testenv.add_os_lang_entry(
+        "common",
+        "de",
+        "os-lang",
+        "# os-lang\n\n> common-german",
+    );
+
+    // Within the selected platform, preferred languages are tried in order.
+    testenv
+        .command()
+        .env("LANG", "en_US.UTF-8")
+        .env("LANGUAGE", "de:en")
+        .args(["--platform", "linux", "os-lang"])
+        .assert()
+        .success()
+        .stdout(contains("linux-german"));
+
+    // A platform-specific page in a later language wins over a common page in
+    // an earlier language.
+    testenv.add_os_lang_entry(
+        "linux",
+        "en",
+        "platform-first",
+        "# platform-first\n\n> linux-english",
+    );
+    testenv.add_os_lang_entry(
+        "common",
+        "de",
+        "platform-first",
+        "# platform-first\n\n> common-german",
+    );
+
+    testenv
+        .command()
+        .env("LANG", "en_US.UTF-8")
+        .env("LANGUAGE", "de:en")
+        .args(["--platform", "linux", "platform-first"])
+        .assert()
+        .success()
+        .stdout(contains("linux-english"));
+}
+
+#[test]
 fn test_update_language_arg() {
     let testenv = TestEnv::new();
     let server = LocalArchiveServer::new();
