@@ -1396,6 +1396,21 @@ fn test_update_language_arg() {
 }
 
 #[test]
+fn test_update_download_limit() {
+    let testenv = TestEnv::new();
+    let server = LocalArchiveServer::new();
+    server.configure(&testenv);
+
+    testenv.append_to_config("updates.limit_download_size = 50");
+    testenv
+        .command()
+        .arg("--update")
+        .assert()
+        .failure()
+        .stderr(contains("larger than request limit"));
+}
+
+#[test]
 fn test_list_flag_rendering() {
     let testenv = TestEnv::new().write_custom_pages_config();
 

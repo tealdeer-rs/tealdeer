@@ -87,5 +87,15 @@ Available options:
 tls_backend = "native-tls"
 ```
 
+### `limit_download_size`
+
+The maximum number of bytes downloaded per page archive.
+The default limit is 100 MiB.
+
+```toml
+[updates]
+limit_download_size = 5242880 # 5 MiB
+```
+
 [rustls]: https://github.com/rustls/rustls
 [rustls-webpki]: https://github.com/rustls/webpki

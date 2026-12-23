@@ -28,6 +28,7 @@ pub struct CacheConfig<'a> {
     pub platforms: &'a [PlatformType],
     pub search_languages: &'a [Language<'a>],
     pub download_languages: &'a [Language<'a>],
+    pub download_size_limit: u64,
 }
 
 /// The directory backing this cache is checked to be populated at construction.
@@ -226,6 +227,7 @@ impl<'a> Cache<'a> {
                     Self::download(
                         &client,
                         &format!("{archive_url}/tldr-{}.zip", lang.directory_name()),
+                        self.config.download_size_limit,
                     )?
                     .map(|bytes| ZipArchive::new(Cursor::new(bytes)))
                     .transpose()?,
@@ -354,13 +356,20 @@ impl Cache<'_> {
     }
 
     /// Download the archive from the specified URL.
-    fn download(client: &Agent, archive_url: &str) -> Result<Option<Vec<u8>>> {
+    fn download(
+        client: &Agent,
+        archive_url: &str,
+        body_size_limit: u64,
+    ) -> Result<Option<Vec<u8>>> {
         info!("Downloading archive from {archive_url}");
         let response = client.get(archive_url).call();
         match response {
             Ok(response) if response.status().is_success() => {
-                let mut buf: Vec<u8> = Vec::new();
-                response.into_body().into_reader().read_to_end(&mut buf)?;
+                let buf = response
+                    .into_body()
+                    .with_config()
+                    .limit(body_size_limit)
+                    .read_to_vec()?;
                 debug!("{} bytes downloaded", buf.len());
                 Ok(Some(buf))
             }
