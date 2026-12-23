@@ -1003,7 +1003,6 @@ fn test_config_platforms() {
 #[test]
 fn test_control_characters() {
     let testenv = TestEnv::new().install_default_cache();
-    testenv.append_to_config("display.show_title = true\n");
     let content = "# controls\n\n> erase screen\x1b[2J\n\n> bell\x07\n\n`echo \x00`\n";
     testenv.add_entry("controls", content);
 
@@ -1023,7 +1022,7 @@ fn test_control_characters() {
                 .and(contains("\x07").not())
                 .and(contains("\x00").not()),
         )
-        .stdout(contains("erase screen\u{FFFD}[2J").and(contains("bell\u{FFFD}")));
+        .stdout(contains("erase screen[2J").and(contains("bell\n")));
 }
 
 #[test]

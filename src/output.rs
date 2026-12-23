@@ -71,7 +71,7 @@ pub fn print_page(
 
         let line_iterator = reader.lines().flat_map(|line_result| match line_result {
             Ok(mut line) => {
-                line = line.replace(|c: char| c.is_control() && c != '\t', "\u{FFFD}");
+                line.retain(|c| !c.is_control() || c == '\t');
                 Some(LineType::from(line.as_str()))
             }
             Err(e) => {
