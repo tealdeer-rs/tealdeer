@@ -1001,6 +1001,31 @@ fn test_config_platforms() {
 }
 
 #[test]
+fn test_control_characters() {
+    let testenv = TestEnv::new().install_default_cache();
+    let content = "# controls\n\n> erase screen\x1b[2J\n\n> bell\x07\n\n`echo \x00`\n";
+    testenv.add_entry("controls", content);
+
+    testenv
+        .command()
+        .args(["--raw", "controls"])
+        .assert()
+        .success()
+        .stdout(diff(content)); // unchanged in raw mode
+    testenv
+        .command()
+        .args(["--color", "never", "controls"])
+        .assert()
+        .success()
+        .stdout(
+            (contains("\x1b").not())
+                .and(contains("\x07").not())
+                .and(contains("\x00").not()),
+        )
+        .stdout(contains("erase screen[2J").and(contains("bell\n")));
+}
+
+#[test]
 fn test_markdown_rendering() {
     let testenv = TestEnv::new().install_default_cache();
 

@@ -70,7 +70,10 @@ pub fn print_page(
         };
 
         let line_iterator = reader.lines().flat_map(|line_result| match line_result {
-            Ok(line) => Some(LineType::from(line.as_str())),
+            Ok(mut line) => {
+                line.retain(|c| !c.is_control() || c == '\t');
+                Some(LineType::from(line.as_str()))
+            }
             Err(e) => {
                 warn!("Could not read line from reader: {e:?}");
                 None
