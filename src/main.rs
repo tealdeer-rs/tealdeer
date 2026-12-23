@@ -314,6 +314,7 @@ fn try_main(args: Cli, enable_styles: bool) -> Result<ExitCode> {
         platforms: &config.search.platforms,
         search_languages,
         download_languages,
+        download_size_limit: config.updates.limit_download_size,
     };
 
     if args.clear_cache {

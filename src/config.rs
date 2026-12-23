@@ -294,6 +294,9 @@ const fn default_auto_update_interval_hours() -> u64 {
 fn default_archive_source() -> String {
     "https://github.com/tldr-pages/tldr/releases/latest/download".to_owned()
 }
+fn default_limit_download_size() -> u64 {
+    100 * 1024 * 1024 // 100 MiB
+}
 
 /// Controls when a warning about an outdated cache is printed.
 ///
@@ -321,6 +324,8 @@ struct RawUpdatesConfig {
     pub download_languages: Option<Vec<String>>,
     #[serde(default)]
     pub warn_cache_age: Option<RawWarnCacheAge>,
+    #[serde(default = "default_limit_download_size")]
+    pub limit_download_size: u64,
 }
 
 impl Default for RawUpdatesConfig {
@@ -332,6 +337,7 @@ impl Default for RawUpdatesConfig {
             tls_backend: RawTlsBackend::default(),
             download_languages: None,
             warn_cache_age: None,
+            limit_download_size: default_limit_download_size(),
         }
     }
 }
@@ -466,6 +472,7 @@ pub struct UpdatesConfig<'a> {
     pub tls_backend: TlsBackend,
     pub download_languages: Vec<Language<'a>>,
     pub warn_cache_age: Option<Duration>,
+    pub limit_download_size: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -659,6 +666,7 @@ impl<'a> Config<'a> {
                 None => Some(MAX_CACHE_AGE),
                 Some(RawWarnCacheAge::Never) => None,
             },
+            limit_download_size: raw_config.updates.limit_download_size,
         };
 
         let relative_path_root = config_file_path
